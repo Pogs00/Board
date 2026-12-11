@@ -417,6 +417,8 @@ const EJ='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',JP='ht
 const _ld={};const lib=u=>_ld[u]||(_ld[u]=new Promise((ok,no)=>{const e=document.createElement('script');e.src=u;e.onload=ok;e.onerror=()=>{delete _ld[u];no(new Error('Could not load the report library. Check your connection and try again.'))};document.head.appendChild(e)}));
 const rgb=h=>[1,3,5].map(i=>parseInt((h||'#888888').slice(i,i+2),16)),xc=h=>'FF'+(h||'#888888').slice(1).toUpperCase();
 const repData=all=>(all===true?live():all?live().filter(b=>b.teamId===all):[B()]).filter(Boolean).map(b=>({name:b.name,groups:b.groups.map(g=>({name:gname(g),color:g.color,items:nestKids(g.items).map(i=>i.parentId?{...i,name:'↳ '+i.name}:i)}))}));
+const rsp=i=>{const a=i.rstart||i.rdue,b=i.rdue||i.rstart;if(!a)return null;const x=dn(a),y=dn(b);return [Math.min(x,y),Math.max(x,y)]};
+const hasRev=b=>b.groups.some(g=>g.items.some(i=>i.rstart||i.rdue));
 function nestKids(its){const ids=new Set(its.map(x=>x.id)),o=[];its.filter(x=>!x.parentId||!ids.has(x.parentId)).forEach(x=>{o.push(x);its.filter(c=>c.parentId===x.id).forEach(c=>o.push(c))});return o}
 async function xlsxReport(data,layout){await lib(EJ);const wb=new ExcelJS.Workbook(),used=new Set(['summary']);
  const nm=n=>{const b=n.replace(/[\\\/?*\[\]:]/g,'').slice(0,26)||'Board';let x=b,i=2;while(used.has(x.toLowerCase()))x=b+' '+i++;used.add(x.toLowerCase());return x};
@@ -424,29 +426,31 @@ async function xlsxReport(data,layout){await lib(EJ);const wb=new ExcelJS.Workbo
  const hdr=r=>{r.font={bold:true,color:{argb:'FFFFFFFF'}};r.fill=fill('FF17202E')};
  if(data.length>1){const w=wb.addWorksheet('Summary');w.addRow(['Board','Items','Done','Overdue']);hdr(w.getRow(1));data.forEach(b=>{const it=b.groups.flatMap(g=>g.items);w.addRow([b.name,it.length,it.filter(i=>kd(i)===3).length,it.filter(late).length])});[28,10,10,10].forEach((x,i)=>w.getColumn(i+1).width=x)}
  data.forEach(b=>{const ws=wb.addWorksheet(nm(b.name));
-  if(layout==='table'){ws.addRow(['Group','Item','Owner','Status','Priority','Start','Due','Est. hours','Logged hours','Last updated','Notes']);hdr(ws.getRow(1));
-   b.groups.forEach(g=>g.items.forEach(it=>{const r=ws.addRow([g.name,it.name,ownTxt(it),S[it.status]||'',P[it.priority]||'',it.start||'',it.due||'',it.est||'',hrs(it.id),it.updatedAt?new Date(it.updatedAt).toLocaleString():'',nUpd(it.id)]);
-    const c=r.getCell(4);c.fill=fill(xc(SC[it.status]));c.font={bold:true,color:{argb:'FFFFFFFF'}};if(late(it))r.getCell(7).font={bold:true,color:{argb:'FFD6455D'}}}));
-   [16,34,18,16,12,12,12,11,12,20,8].forEach((w,i)=>ws.getColumn(i+1).width=w);ws.views=[{state:'frozen',ySplit:1}];ws.autoFilter={from:'A1',to:'K1'}}
+  if(layout==='table'){const hr=hasRev(b),RV=it=>hr?[it.rstart||'',it.rdue||'']:[];ws.addRow(['Group','Item','Owner','Status','Priority','Start','Due',...(hr?['Revised start','Revised due']:[]),'Est. hours','Logged hours','Last updated','Notes']);hdr(ws.getRow(1));if(hr){ws.getRow(1).getCell(8).font=ws.getRow(1).getCell(9).font={bold:true,color:{argb:'FFFF8FA8'}}}
+   b.groups.forEach(g=>g.items.forEach(it=>{const r=ws.addRow([g.name,it.name,ownTxt(it),S[it.status]||'',P[it.priority]||'',it.start||'',it.due||'',...RV(it),it.est||'',hrs(it.id),it.updatedAt?new Date(it.updatedAt).toLocaleString():'',nUpd(it.id)]);
+    const c=r.getCell(4);c.fill=fill(xc(SC[it.status]));c.font={bold:true,color:{argb:'FFFFFFFF'}};if(late(it))r.getCell(7).font={bold:true,color:{argb:'FFD6455D'}};if(hr&&it.rdue&&it.rdue<today&&kd(it)!==3)r.getCell(9).font={bold:true,color:{argb:'FFD6455D'}}}));
+   [16,34,18,16,12,12,12,...(hr?[13,13]:[]),11,12,20,8].forEach((w,i)=>ws.getColumn(i+1).width=w);ws.views=[{state:'frozen',ySplit:1}];ws.autoFilter={from:'A1',to:hr?'M1':'K1'}}
   else if(layout==='kanban'){const all=b.groups.flatMap(g=>g.items.map(it=>({it,g}))),cols=S.map((s,i)=>all.filter(a=>a.it.status===i));
    S.forEach((s,i)=>{const c=ws.getCell(1,i+1);c.value=`${s} (${cols[i].length})`;c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=fill(xc(SC[i]));ws.getColumn(i+1).width=32;
-    cols[i].forEach((a,r)=>{const k=ws.getCell(r+2,i+1);k.value=`${a.it.name}\n${ownTxt(a.it)||'Unassigned'}${a.it.due?' · due '+a.it.due:''}\n[${a.g.name}]`;k.alignment={wrapText:true,vertical:'top'};
+    cols[i].forEach((a,r)=>{const k=ws.getCell(r+2,i+1);k.value=`${a.it.name}\n${ownTxt(a.it)||'Unassigned'}${a.it.due?' · due '+a.it.due:''}${a.it.rdue?' · rev. due '+a.it.rdue:''}\n[${a.g.name}]`;k.alignment={wrapText:true,vertical:'top'};
      k.border={top:{style:'thin',color:{argb:'FFE1E6EE'}},bottom:{style:'thin',color:{argb:'FFE1E6EE'}},left:{style:'thick',color:{argb:xc(a.g.color)}}};ws.getRow(r+2).height=48})})}
-  else{const rows=b.groups.flatMap(g=>g.items.map(it=>({it,g,p:span(it)}))),sp=rows.map(r=>r.p).filter(Boolean);
+  else{const hr=hasRev(b),rows=b.groups.flatMap(g=>g.items.map(it=>({it,g,p:span(it),q:rsp(it)}))),sp=[...rows.map(r=>r.p),...rows.map(r=>r.q)].filter(Boolean);
    if(!sp.length){ws.addRow(['No scheduled items on this board']);return}
-   const lo=Math.min(...sp.map(x=>x[0])),hi=Math.max(...sp.map(x=>x[1])),wk=hi-lo>120,stp=wk?7:1,n=Math.ceil((hi-lo+1)/stp),F=6,r1=ws.getRow(1),r2=ws.getRow(2);
-   ['Group','Item','Owner','Status','Start','Due'].forEach((h,i)=>r2.getCell(i+1).value=h);
+   const lo=Math.min(...sp.map(x=>x[0])),hi=Math.max(...sp.map(x=>x[1])),wk=hi-lo>120,stp=wk?7:1,n=Math.ceil((hi-lo+1)/stp),F=hr?8:6,r1=ws.getRow(1),r2=ws.getRow(2);
+   ['Group','Item','Owner','Status','Start','Due',...(hr?['Rev. start','Rev. due']:[])].forEach((h,i)=>r2.getCell(i+1).value=h);
    let lm=-1;for(let k=0;k<n;k++){const d=new Date((lo+k*stp)*864e5),m=d.getUTCFullYear()*12+d.getUTCMonth();if(m!==lm){r1.getCell(F+1+k).value=d.toLocaleString(undefined,{month:'short',year:'2-digit',timeZone:'UTC'});lm=m}r2.getCell(F+1+k).value=d.getUTCDate();ws.getColumn(F+1+k).width=wk?4.5:3.2}
    hdr(r1);hdr(r2);
-   rows.forEach((r,ri)=>{const row=ws.getRow(ri+3);[r.g.name,r.it.name,ownTxt(r.it),S[r.it.status]||'',r.it.start||'',r.it.due||''].forEach((v,i)=>row.getCell(i+1).value=v);
-    if(r.p)for(let k=0;k<n;k++){const a=lo+k*stp;if(a<=r.p[1]&&a+stp-1>=r.p[0])row.getCell(F+1+k).fill=fill(xc(SC[r.it.status]))}});
-   [16,32,16,14,12,12].forEach((w,i)=>ws.getColumn(i+1).width=w);ws.views=[{state:'frozen',xSplit:F,ySplit:2}]}});
+   rows.forEach((r,ri)=>{const row=ws.getRow(ri+3);[r.g.name,r.it.name,ownTxt(r.it),S[r.it.status]||'',r.it.start||'',r.it.due||'',...(hr?[r.it.rstart||'',r.it.rdue||'']:[])].forEach((v,i)=>row.getCell(i+1).value=v);
+    if(r.p)for(let k=0;k<n;k++){const a=lo+k*stp;if(a<=r.p[1]&&a+stp-1>=r.p[0])row.getCell(F+1+k).fill=fill(xc(SC[r.it.status]))}
+    if(r.q)for(let k=0;k<n;k++){const a=lo+k*stp;if(a<=r.q[1]&&a+stp-1>=r.q[0]){const c=row.getCell(F+1+k),bd={style:'medium',color:{argb:'FFC2275A'}};c.border={top:bd,bottom:bd};if(!c.fill||c.fill.type!=='pattern'||!c.fill.fgColor)c.fill={type:'pattern',pattern:'lightUp',fgColor:{argb:'FFC2275A'}}}}});
+   if(hr){const lr=ws.getRow(rows.length+4);lr.getCell(2).value='Solid cells = planned dates. Red-outlined / striped cells = revised dates.';lr.getCell(2).font={italic:true,color:{argb:'FF6B7689'}}}
+   [16,32,16,14,12,12,...(hr?[12,12]:[])].forEach((w,i)=>ws.getColumn(i+1).width=w);ws.views=[{state:'frozen',xSplit:F,ySplit:2}]}});
  return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
 async function pdfReport(data,layout){await lib(JP);await lib(AT);const doc=new window.jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4'}),W=297,H=210,M=10;
  data.forEach((b,bi)=>{if(bi)doc.addPage();const cnt=b.groups.reduce((n,g)=>n+g.items.length,0);
   doc.setFontSize(16);doc.setTextColor(23,32,46);doc.text(b.name,M,M+6);doc.setFontSize(9);doc.setTextColor(107,118,137);doc.text(`${layout.toUpperCase()} report, generated ${new Date().toLocaleString()}, ${cnt} items`,M,M+12);const y0=M+17;
-  if(layout==='table'){const body=[];b.groups.forEach(g=>{body.push([{content:g.name,colSpan:9,styles:{fillColor:rgb(g.color),textColor:255,fontStyle:'bold'}}]);g.items.forEach(it=>body.push([it.name,ownTxt(it),S[it.status]||'',P[it.priority]||'',it.start||'',it.due||'',it.est||'',hrs(it.id)||'',it.updatedAt?new Date(it.updatedAt).toLocaleDateString():'']))});
-   doc.autoTable({startY:y0,head:[['Item','Owner','Status','Priority','Start','Due','Est h','Logged h','Updated']],body,theme:'grid',styles:{fontSize:8,cellPadding:1.8},headStyles:{fillColor:[23,32,46]},margin:{left:M,right:M},
+  if(layout==='table'){const hr=hasRev(b),body=[];b.groups.forEach(g=>{body.push([{content:g.name,colSpan:hr?11:9,styles:{fillColor:rgb(g.color),textColor:255,fontStyle:'bold'}}]);g.items.forEach(it=>body.push([it.name,ownTxt(it),S[it.status]||'',P[it.priority]||'',it.start||'',it.due||'',...(hr?[it.rstart||'',it.rdue||'']:[]),it.est||'',hrs(it.id)||'',it.updatedAt?new Date(it.updatedAt).toLocaleDateString():'']))});
+   doc.autoTable({startY:y0,head:[['Item','Owner','Status','Priority','Start','Due',...(hr?['Rev. start','Rev. due']:[]),'Est h','Logged h','Updated']],body,theme:'grid',styles:{fontSize:8,cellPadding:1.8},headStyles:{fillColor:[23,32,46]},margin:{left:M,right:M},
     didParseCell:h=>{if(h.section==='body'&&h.column.index===2&&typeof h.cell.raw==='string'){const i=S.indexOf(h.cell.raw);if(i>=0){h.cell.styles.fillColor=rgb(SC[i]);h.cell.styles.textColor=255;h.cell.styles.fontStyle='bold'}}}})}
   else if(layout==='kanban'){const n=S.length,cw=(W-2*M-(n-1)*3)/n,all=b.groups.flatMap(g=>g.items.map(it=>({it,g}))),cols=S.map((s,i)=>all.filter(a=>a.it.status===i));
    const heads=y=>S.forEach((s,i)=>{doc.setFillColor(...rgb(SC[i]));doc.roundedRect(M+i*(cw+3),y,cw,7,1,1,'F');doc.setTextColor(255);doc.setFontSize(9);doc.text(`${s} (${cols[i].length})`,M+i*(cw+3)+2,y+4.8)});
@@ -454,9 +458,9 @@ async function pdfReport(data,layout){await lib(JP);await lib(AT);const doc=new 
    for(let r=0;r<Math.max(0,...cols.map(c=>c.length));r++){doc.setFontSize(8);const cs=cols.map(c=>c[r]&&{a:c[r],l:doc.splitTextToSize(c[r].it.name,cw-5)}),h=Math.max(...cs.map(c=>c?c.l.length*3.6+9:0));
     if(y+h>H-M-4){doc.addPage();heads(M);y=M+10}
     cs.forEach((c,i)=>{if(!c)return;const x=M+i*(cw+3);doc.setDrawColor(225,230,238);doc.setFillColor(255,255,255);doc.roundedRect(x,y,cw,h-1.5,1,1,'FD');doc.setFillColor(...rgb(c.a.g.color));doc.rect(x,y,1.2,h-1.5,'F');
-     doc.setTextColor(23,32,46);doc.setFontSize(8);doc.text(c.l,x+3,y+4);doc.setTextColor(107,118,137);doc.setFontSize(7);doc.text(`${ownTxt(c.a.it)||'Unassigned'}${c.a.it.due?'  due '+c.a.it.due:''}`,x+3,y+h-3.5)});
+     doc.setTextColor(23,32,46);doc.setFontSize(8);doc.text(c.l,x+3,y+4);doc.setTextColor(107,118,137);doc.setFontSize(7);doc.text(`${ownTxt(c.a.it)||'Unassigned'}${c.a.it.due?'  due '+c.a.it.due:''}${c.a.it.rdue?'  rev. due '+c.a.it.rdue:''}`,x+3,y+h-3.5)});
     y+=h}}
-  else{const rows=[];b.groups.forEach(g=>{rows.push({g});g.items.forEach(it=>rows.push({it,p:span(it)}))});const sp=rows.map(r=>r.p).filter(Boolean);
+  else{const rows=[];b.groups.forEach(g=>{rows.push({g});g.items.forEach(it=>rows.push({it,p:span(it),q:rsp(it)}))});const sp=[...rows.map(r=>r.p),...rows.map(r=>r.q)].filter(Boolean);
    if(!sp.length){doc.setFontSize(10);doc.text('No scheduled items on this board.',M,y0+4);return}
    const lo=Math.min(...sp.map(x=>x[0])),hi=Math.max(...sp.map(x=>x[1])),LW=70,px=(W-2*M-LW)/(hi-lo+1),RH=6.2,ev=Math.max(1,Math.ceil(11/(7*px))),tn=dn(today);
    const gh=y=>{doc.setFontSize(7);doc.setTextColor(107,118,137);doc.setDrawColor(225,230,238);
@@ -467,6 +471,7 @@ async function pdfReport(data,layout){await lib(JP);await lib(AT);const doc=new 
     if(r.g){doc.setFillColor(...rgb(r.g.color));doc.rect(M,y,LW-1,RH,'F');doc.setTextColor(255);doc.setFontSize(8);doc.text(doc.splitTextToSize(r.g.name,LW-5)[0],M+2,y+4.3)}
     else{doc.setTextColor(23,32,46);doc.setFontSize(8);const l=doc.splitTextToSize(r.it.name,LW-5);doc.text(l[0]+(l.length>1?'…':''),M+2,y+4.3);
      if(r.p){doc.setFillColor(...rgb(SC[r.it.status]));doc.roundedRect(M+LW+(r.p[0]-lo)*px,y+1,Math.max(1.2,(r.p[1]-r.p[0]+1)*px),RH-2,1,1,'F')}
+     if(r.q){doc.setDrawColor(194,39,90);doc.setLineWidth(.5);doc.roundedRect(M+LW+(r.q[0]-lo)*px,y+.6,Math.max(1.2,(r.q[1]-r.q[0]+1)*px),RH-1.2,1,1,'S');doc.setLineWidth(.2)}
      doc.setDrawColor(235,238,244);doc.line(M,y+RH,W-M,y+RH)}
     y+=RH})}});
  const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(150);doc.text(`Page ${i} of ${n}`,W-M,H-4,{align:'right'})}
